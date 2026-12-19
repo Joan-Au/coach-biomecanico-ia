@@ -1,3 +1,5 @@
+import base64
+import io
 import os
 import tempfile
 import cv2
@@ -29,6 +31,22 @@ def calcular_angulo(a, b, c):
     bc = c - b
     coseno = np.dot(ba, bc) / (np.linalg.norm(ba) * np.linalg.norm(bc) + 1e-8)
     return float(np.degrees(np.arccos(np.clip(coseno, -1.0, 1.0))))
+
+
+def mostrar_imagen_base64(datos_bytes, mime_type, pie_de_foto=""):
+    """Muestra una imagen incrustada en Base64 para evitar bloqueos en modo incógnito."""
+    b64 = base64.b64encode(datos_bytes).decode("utf-8")
+    caption_html = (
+        f'<p style="text-align:center; color:#6c757d; font-size:0.85rem; margin-top:6px;">{pie_de_foto}</p>'
+        if pie_de_foto
+        else ""
+    )
+    st.markdown(
+        f'<div style="text-align:center; margin:12px 0;">'
+        f'<img src="data:{mime_type};base64,{b64}" style="max-width:100%; height:auto; border-radius:8px;" />'
+        f"{caption_html}</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def analizar_video(ruta_video):
@@ -82,7 +100,7 @@ archivo = st.file_uploader("Sube tu video de entrenamiento (.mp4)", type=["mp4",
 
 if archivo is not None:
     with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as tmp:
-        tmp.write(archivo.read())
+        tmp.write(archivo.getvalue())
         ruta_temporal = tmp.name
 
     try:
@@ -116,7 +134,17 @@ if archivo is not None:
             st.success("Técnica estable durante toda la sesión analizada.")
 
         if muestra is not None:
-            st.image(muestra, caption="Detección de esqueleto (33 puntos clave - MediaPipe Pose)")
+            exito, buffer_img = cv2.imencode(
+                ".jpg",
+                cv2.cvtColor(muestra, cv2.COLOR_RGB2BGR),
+                [int(cv2.IMWRITE_JPEG_QUALITY), 85],
+            )
+            if exito:
+                mostrar_imagen_base64(
+                    buffer_img.tobytes(),
+                    "image/jpeg",
+                    "Detección de esqueleto (33 puntos clave - MediaPipe Pose)",
+                )
 
         fig, ax = plt.subplots(figsize=(8, 3.5))
         ax.plot(angulos, color="#1f77b4", linewidth=1.5, label="Ángulo rodilla derecha (°)")
@@ -126,5 +154,8 @@ if archivo is not None:
         ax.set_title("Evolución del ángulo de rodilla durante el entrenamiento")
         ax.legend()
         ax.grid(alpha=0.3)
-        st.pyplot(fig)
+
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
         plt.close(fig)
+        mostrar_imagen_base64(buf.getvalue(), "image/png")
